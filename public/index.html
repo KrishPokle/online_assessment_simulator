@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OA Simulator · Coding Practice</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2314b8a6'/><text x='16' y='22' font-size='15' font-family='monospace' font-weight='bold' text-anchor='middle' fill='%230b1220'>&lt;/&gt;</text></svg>">
+  <!-- CodeMirror 5 (MIT), vendored so the app works offline -->
+  <link rel="stylesheet" href="/vendor/codemirror/codemirror.css">
+  <link rel="stylesheet" href="/vendor/codemirror/material-darker.css">
+  <script src="/vendor/codemirror/codemirror.js"></script>
+  <script src="/vendor/codemirror/python.js"></script>
+  <script src="/vendor/codemirror/javascript.js"></script>
+  <script src="/vendor/codemirror/clike.js"></script>
+  <script src="/vendor/codemirror/matchbrackets.js"></script>
+  <script src="/vendor/codemirror/closebrackets.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/">
+      <span class="logo">&lt;/&gt;</span>
+      <span>OA&nbsp;Simulator</span>
+    </a>
+    <nav class="topnav" id="topnav">
+      <a href="#/" data-nav="home">Problems</a>
+      <a href="#/assessment" data-nav="assessment">Mock Assessment</a>
+    </nav>
+    <div class="topbar-right" id="topbar-right"></div>
+  </header>
+  <main id="app"></main>
+  <div id="toast" class="toast" hidden></div>
+  <script src="/app.js"></script>
+</body>
+</html>
