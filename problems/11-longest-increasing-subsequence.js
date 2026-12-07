@@ -3,6 +3,7 @@ const { JAVA_READER, JAVA_IMPORTS, line } = require('./_templates');
 
 module.exports = {
   id: 'longest-increasing-subsequence',
+  leetcode: 'longest-increasing-subsequence',
   title: 'Longest Increasing Subsequence',
   difficulty: 'Hard',
   tags: ['Dynamic Programming', 'Binary Search'],

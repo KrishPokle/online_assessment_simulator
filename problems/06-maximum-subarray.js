@@ -3,6 +3,7 @@ const { JAVA_READER, JAVA_IMPORTS, line } = require('./_templates');
 
 module.exports = {
   id: 'maximum-subarray',
+  leetcode: 'maximum-subarray',
   title: 'Maximum Subarray Sum',
   difficulty: 'Medium',
   tags: ['Arrays', 'Dynamic Programming'],

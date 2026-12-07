@@ -3,6 +3,7 @@ const { JAVA_READER, JAVA_IMPORTS, line } = require('./_templates');
 
 module.exports = {
   id: 'coin-change',
+  leetcode: 'coin-change',
   title: 'Coin Change',
   difficulty: 'Medium',
   tags: ['Dynamic Programming'],

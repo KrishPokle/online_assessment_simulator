@@ -1,12 +1,13 @@
 {
   "name": "online-assessment-simulator",
   "version": "1.0.0",
-  "description": "A local HackerRank-style coding practice app: problems, hidden tests, multiple languages and timed mock assessments.",
+  "description": "A local HackerRank-style coding practice app: company-wise problem lists, hidden tests, multiple languages and timed mock assessments.",
   "main": "server.js",
   "private": true,
   "scripts": {
     "start": "node server.js",
-    "test": "node test/run-tests.js"
+    "test": "node test/run-tests.js",
+    "import-companies": "node scripts/import-companies.js"
   },
   "engines": {
     "node": ">=18"

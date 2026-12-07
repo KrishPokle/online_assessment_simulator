@@ -3,6 +3,7 @@ const { JAVA_IMPORTS } = require('./_templates');
 
 module.exports = {
   id: 'longest-unique-substring',
+  leetcode: 'longest-substring-without-repeating-characters',
   title: 'Longest Substring Without Repeats',
   difficulty: 'Medium',
   tags: ['Strings', 'Sliding Window', 'Hash Map'],

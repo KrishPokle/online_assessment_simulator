@@ -3,6 +3,7 @@ const { JAVA_IMPORTS } = require('./_templates');
 
 module.exports = {
   id: 'number-of-islands',
+  leetcode: 'number-of-islands',
   title: 'Number of Islands',
   difficulty: 'Medium',
   tags: ['Graphs', 'BFS/DFS', 'Grid'],

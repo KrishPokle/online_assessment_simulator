@@ -111,6 +111,17 @@ async function getProblem(id) {
 }
 const problemSummary = (id) => PROBLEMS.find((p) => p.id === id);
 
+// Company-wise question lists (null when the server has no company data).
+let COMPANIES = null;
+const companyCache = new Map();
+async function getCompany(name, windowId = 'all') {
+  const key = `${name}|${windowId}`;
+  if (!companyCache.has(key)) companyCache.set(key, await api(`/api/companies/${encodeURIComponent(name)}?window=${windowId}`));
+  return companyCache.get(key);
+}
+const companyHref = (name) => '#/company/' + encodeURIComponent(name);
+const leetcodeUrl = (slug) => `https://leetcode.com/problems/${slug}/`;
+
 function getProgress() {
   return store.get('progress', {});
 }
@@ -261,6 +272,16 @@ function renderResult(el, r, kind, custom) {
 }
 
 // ---------- workspace (statement + editor + console) ----------
+function askedByHtml(p) {
+  if (!p.askedBy || !p.askedBy.length) return '';
+  const shown = 8;
+  const link = (c) => `<a href="${companyHref(c.name)}" title="Frequency ${c.frequency}">${esc(c.name)}</a>`;
+  const rest = p.askedBy.slice(shown);
+  return `<div class="asked-by"><span class="muted">${p.leetcodeSimilar ? 'The similar problem is asked' : 'Asked'} at <b>${p.askedBy.length}</b> ${p.askedBy.length === 1 ? 'company' : 'companies'}:</span>
+    ${p.askedBy.slice(0, shown).map(link).join(' · ')}
+    ${rest.length ? `<details><summary>+${rest.length} more</summary>${rest.map(link).join(' · ')}</details>` : ''}</div>`;
+}
+
 function statementHtml(p, ctx) {
   const samples = p.samples
     .map((s, i) => `<div class="sample">
@@ -277,7 +298,9 @@ function statementHtml(p, ctx) {
     <h1>${esc(p.title)}</h1>
     <div class="meta-row"><span class="diff ${p.difficulty}">${p.difficulty}</span>
       <span>·</span><span id="time-limit"></span><span>·</span><span>${p.samples.length + p.hiddenCount} test cases</span></div>
-    <div>${p.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>
+    <div>${p.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
+      ${p.leetcode ? `<a class="tag link" href="${leetcodeUrl(p.leetcode)}" target="_blank" rel="noopener">${p.leetcodeSimilar ? 'Similar LeetCode problem' : 'On LeetCode'} ↗</a>` : ''}</div>
+    ${askedByHtml(p)}
     <h3>Problem</h3>${p.statement}
     <h3>Input Format</h3>${p.inputFormat}
     <h3>Constraints</h3>${p.constraints}
@@ -491,13 +514,20 @@ async function mountWorkspace(root, problemId, ctx) {
 }
 
 // ---------- home ----------
-const homeFilters = { q: '', diff: 'All', status: 'All' };
+const homeFilters = { q: '', diff: 'All', status: 'All', sort: 'default', company: '' };
+
+function companyPicker(id, value, placeholder) {
+  return `<span class="company-picker"><input type="search" id="${id}" list="${id}-list" placeholder="${placeholder}" value="${esc(value)}" autocomplete="off">
+    <datalist id="${id}-list">${(COMPANIES || []).map((c) => `<option value="${esc(c.name)}">${c.local} solvable here</option>`).join('')}</datalist></span>`;
+}
+const findCompany = (text) => (COMPANIES || []).find((c) => c.name.toLowerCase() === String(text).trim().toLowerCase());
 
 function renderHome() {
   const prog = getProgress();
   const solved = PROBLEMS.filter((p) => prog[p.id] && prog[p.id].solved);
   const byDiff = (d) => `${solved.filter((p) => p.difficulty === d).length}/${PROBLEMS.filter((p) => p.difficulty === d).length}`;
   const active = activeAssessment();
+  const hasCompanies = !!(META.companies && COMPANIES && COMPANIES.length);
 
   app.innerHTML = `<div class="page">
     ${active ? `<div class="card" style="margin-bottom:22px;display:flex;align-items:center;gap:16px;border-color:var(--accent-2)">
@@ -507,8 +537,9 @@ function renderHome() {
       <div>
         <h1>Practice problems</h1>
         <p>Problems work like a real online assessment: read from standard input, print to standard output.
-        Run your code against the samples, then submit it against hidden tests. When you're ready, take a timed
-        <a href="#/assessment">mock assessment</a>.</p>
+        Run your code against the samples, then submit it against hidden tests.
+        ${hasCompanies ? 'Filter by company to see what a company asks most, or browse <a href="#/companies">all companies</a>.' : ''}
+        When you're ready, take a timed <a href="#/assessment">mock assessment</a>.</p>
       </div>
       <div class="stats">
         <div class="stat"><div class="num">${solved.length}/${PROBLEMS.length}</div><div class="lbl">Solved</div></div>
@@ -519,25 +550,38 @@ function renderHome() {
     </div>
     <div class="filters">
       <input type="search" id="q" placeholder="Search by title or topic…" value="${esc(homeFilters.q)}">
+      ${hasCompanies ? companyPicker('company', homeFilters.company, 'Filter by company…') : ''}
       <div class="chip-group" data-filter="diff">${['All', 'Easy', 'Medium', 'Hard'].map((d) => `<button class="chip ${homeFilters.diff === d ? 'active' : ''}" data-v="${d}">${d}</button>`).join('')}</div>
       <div class="chip-group" data-filter="status">${['All', 'Unsolved', 'Solved'].map((d) => `<button class="chip ${homeFilters.status === d ? 'active' : ''}" data-v="${d}">${d}</button>`).join('')}</div>
+      ${hasCompanies ? `<div class="chip-group" data-filter="sort" title="Sort order">${[['default', 'Default order'], ['asked', 'Most asked']].map(([v, l]) => `<button class="chip ${homeFilters.sort === v ? 'active' : ''}" data-v="${v}">${l}</button>`).join('')}</div>` : ''}
     </div>
+    <div id="company-note"></div>
     <table class="ptable">
-      <thead><tr><th style="width:44px"></th><th>Problem</th><th>Difficulty</th><th>Topics</th><th style="width:90px">Best</th></tr></thead>
+      <thead><tr><th style="width:44px"></th><th>Problem</th><th>Difficulty</th><th>Topics</th>
+        ${hasCompanies ? '<th style="width:170px" id="col-asked">Asked at</th>' : ''}<th style="width:70px">Best</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
   </div>`;
 
   const rows = app.querySelector('#rows');
+  const note = app.querySelector('#company-note');
+  let companyFreq = null; // Map localId -> frequency for the selected company
+
   const draw = () => {
     const q = homeFilters.q.trim().toLowerCase();
-    const list = PROBLEMS.filter((p) => {
+    let list = PROBLEMS.filter((p) => {
       const pr = prog[p.id];
+      if (companyFreq && !companyFreq.has(p.id)) return false;
       if (homeFilters.diff !== 'All' && p.difficulty !== homeFilters.diff) return false;
       if (homeFilters.status === 'Solved' && !(pr && pr.solved)) return false;
       if (homeFilters.status === 'Unsolved' && pr && pr.solved) return false;
       return !q || p.title.toLowerCase().includes(q) || p.tags.some((t) => t.toLowerCase().includes(q));
     });
+    if (companyFreq) list = list.slice().sort((a, b) => companyFreq.get(b.id) - companyFreq.get(a.id));
+    else if (homeFilters.sort === 'asked') list = list.slice().sort((a, b) => b.companyCount - a.companyCount);
+    const colAsked = app.querySelector('#col-asked');
+    if (colAsked) colAsked.textContent = companyFreq ? `Frequency at ${homeFilters.company}` : 'Asked at';
+
     rows.innerHTML = list.length
       ? list
           .map((p) => {
@@ -545,19 +589,51 @@ function renderHome() {
             const dot = pr && pr.solved ? '<span class="status-dot solved" title="Solved">✓</span>'
               : pr ? '<span class="status-dot tried" title="Attempted">◐</span>'
               : '<span class="status-dot none">○</span>';
+            let asked = '';
+            if (hasCompanies) {
+              asked = companyFreq
+                ? `<td>${freqBar(companyFreq.get(p.id))}</td>`
+                : `<td class="muted">${p.companyCount ? `${p.companyCount} ${p.companyCount === 1 ? 'company' : 'companies'}` : '-'}</td>`;
+            }
             return `<tr data-id="${p.id}"><td>${dot}</td><td class="title">${esc(p.title)}</td>
               <td><span class="diff ${p.difficulty}">${p.difficulty}</span></td>
               <td>${p.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</td>
-              <td class="muted">${pr ? Math.round(pr.best * 100) + '%' : '-'}</td></tr>`;
+              ${asked}<td class="muted">${pr ? Math.round(pr.best * 100) + '%' : '-'}</td></tr>`;
           })
           .join('')
-      : '<tr><td colspan="5" class="empty">No problems match these filters.</td></tr>';
+      : `<tr><td colspan="6" class="empty">No problems match these filters.</td></tr>`;
     rows.querySelectorAll('tr[data-id]').forEach((tr) => tr.addEventListener('click', () => (location.hash = '#/problem/' + tr.dataset.id)));
   };
+
+  const applyCompany = async () => {
+    const c = findCompany(homeFilters.company);
+    if (!c) {
+      companyFreq = null;
+      note.innerHTML = '';
+      draw();
+      return;
+    }
+    homeFilters.company = c.name;
+    const data = await getCompany(c.name, 'all');
+    companyFreq = new Map();
+    for (const row of data.problems) if (row.localId && !companyFreq.has(row.localId)) companyFreq.set(row.localId, row.frequency);
+    note.innerHTML = `<p class="muted" style="margin:0 0 12px">Showing the ${companyFreq.size} problems you can solve here out of
+      <b>${data.problems.length}</b> that ${esc(c.name)} has asked, most frequent first.
+      <a href="${companyHref(c.name)}">See all ${esc(c.name)} questions →</a></p>`;
+    draw();
+  };
+
   app.querySelector('#q').addEventListener('input', (e) => {
     homeFilters.q = e.target.value;
     draw();
   });
+  const companyInput = app.querySelector('#company');
+  if (companyInput) {
+    companyInput.addEventListener('input', () => {
+      homeFilters.company = companyInput.value;
+      if (findCompany(companyInput.value) || !companyInput.value.trim()) applyCompany();
+    });
+  }
   app.querySelectorAll('[data-filter]').forEach((g) =>
     g.addEventListener('click', (e) => {
       const b = e.target.closest('.chip');
@@ -567,8 +643,13 @@ function renderHome() {
       draw();
     })
   );
-  draw();
+  if (hasCompanies && homeFilters.company) applyCompany();
+  else draw();
   return () => {};
+}
+
+function freqBar(f) {
+  return `<span class="freq" title="Frequency ${f} (out of 100)"><span class="freq-bar"><span style="width:${Math.max(3, f)}%"></span></span>${Math.round(f)}</span>`;
 }
 
 // ---------- practice ----------
@@ -582,22 +663,216 @@ async function renderPractice(id) {
   });
 }
 
+// ---------- companies ----------
+const companiesFilters = { q: '', sort: 'total' };
+
+function renderCompanies() {
+  if (!COMPANIES || !COMPANIES.length) {
+    app.innerHTML = `<div class="page"><h1>Companies</h1><p class="muted">No company data loaded. Run
+      <code>npm run import-companies</code> and restart the server.</p></div>`;
+    return () => {};
+  }
+  const src = META.companies || {};
+  app.innerHTML = `<div class="page">
+    <div class="hero"><div><h1>Companies</h1>
+      <p>Interview questions reported for <b>${COMPANIES.length}</b> companies, from
+      <a href="${esc(src.source)}" target="_blank" rel="noopener">leetcode-company-wise-problems</a>.
+      Pick a company to see its questions sorted by how often they're asked. Problems marked <b>Solve here</b> run with hidden tests in this app.
+      The rest link to LeetCode.</p></div></div>
+    <div class="filters">
+      <input type="search" id="cq" placeholder="Search companies…" value="${esc(companiesFilters.q)}">
+      <div class="chip-group" id="csort">${[['total', 'Most questions'], ['local', 'Most solvable here'], ['recent', 'Active last 30 days'], ['name', 'A–Z']]
+        .map(([v, l]) => `<button class="chip ${companiesFilters.sort === v ? 'active' : ''}" data-v="${v}">${l}</button>`).join('')}</div>
+    </div>
+    <div class="company-grid" id="grid"></div>
+  </div>`;
+  const grid = app.querySelector('#grid');
+  const draw = () => {
+    const q = companiesFilters.q.trim().toLowerCase();
+    const cmp = {
+      total: (a, b) => b.total - a.total,
+      local: (a, b) => b.local - a.local || b.total - a.total,
+      recent: (a, b) => b.recent - a.recent || b.total - a.total,
+      name: (a, b) => a.name.localeCompare(b.name),
+    }[companiesFilters.sort];
+    const list = COMPANIES.filter((c) => !q || c.name.toLowerCase().includes(q)).sort(cmp);
+    grid.innerHTML = list.length
+      ? list
+          .map((c) => {
+            const pct = (n) => (100 * n) / c.total;
+            return `<a class="company-card" href="${companyHref(c.name)}">
+              <div class="cname">${esc(c.name)}</div>
+              <div class="cmeta">${c.total} question${c.total === 1 ? '' : 's'}${c.recent ? ` · ${c.recent} in last 30 days` : ''}</div>
+              <div class="diffbar" title="${c.counts.Easy} easy, ${c.counts.Medium} medium, ${c.counts.Hard} hard">
+                <span style="width:${pct(c.counts.Easy)}%;background:var(--easy)"></span><span style="width:${pct(c.counts.Medium)}%;background:var(--medium)"></span><span style="width:${pct(c.counts.Hard)}%;background:var(--hard)"></span></div>
+              <div class="cmeta">${c.local ? `<span class="accent">${c.local} solvable here</span>` : '<span class="muted">LeetCode links only</span>'}</div></a>`;
+          })
+          .join('')
+      : '<p class="muted">No companies match.</p>';
+  };
+  app.querySelector('#cq').addEventListener('input', (e) => {
+    companiesFilters.q = e.target.value;
+    draw();
+  });
+  app.querySelector('#csort').addEventListener('click', (e) => {
+    const b = e.target.closest('.chip');
+    if (!b) return;
+    companiesFilters.sort = b.dataset.v;
+    app.querySelectorAll('#csort .chip').forEach((c) => c.classList.toggle('active', c === b));
+    draw();
+  });
+  draw();
+  return () => {};
+}
+
+const companyView = { window: 'all', diff: 'All', localOnly: false, q: '', limit: 100 };
+let companyViewName = null;
+
+async function renderCompany(name) {
+  if (companyViewName !== name) {
+    Object.assign(companyView, { window: 'all', diff: 'All', localOnly: false, q: '', limit: 100 });
+    companyViewName = name;
+  }
+  app.innerHTML = '<div class="page"><span class="spinner"></span> Loading…</div>';
+  let data;
+  try {
+    data = await getCompany(name, companyView.window);
+  } catch (e) {
+    app.innerHTML = `<div class="page"><h2>Company not found</h2><p class="muted">${esc(e.message)}</p><a href="#/companies">← All companies</a></div>`;
+    return () => {};
+  }
+  const prog = getProgress();
+  const all = data.problems;
+  const localIds = [...new Set(all.filter((r) => r.localId).map((r) => r.localId))];
+  const solvedHere = localIds.filter((id) => prog[id] && prog[id].solved).length;
+  const count = (d) => all.filter((r) => r.difficulty === d).length;
+
+  app.innerHTML = `<div class="page">
+    <a href="#/companies" class="muted">← All companies</a>
+    <div class="hero" style="margin-top:10px">
+      <div><h1>${esc(data.name)}</h1>
+        <p>${all.length} questions (${data.windows.find((w) => w.id === data.window).label.toLowerCase()}), most frequent first.
+        ${localIds.length ? `<b>${localIds.length}</b> can be solved here with hidden tests. You've solved ${solvedHere}.` : 'None of these are in this app yet, so they link to LeetCode.'}</p>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="num" style="color:var(--easy)">${count('Easy')}</div><div class="lbl">Easy</div></div>
+        <div class="stat"><div class="num" style="color:var(--medium)">${count('Medium')}</div><div class="lbl">Medium</div></div>
+        <div class="stat"><div class="num" style="color:var(--hard)">${count('Hard')}</div><div class="lbl">Hard</div></div>
+      </div>
+    </div>
+    <div class="filters">
+      <div class="chip-group" id="win">${data.windows
+        .filter((w) => w.count)
+        .map((w) => `<button class="chip ${w.id === data.window ? 'active' : ''}" data-v="${w.id}">${esc(w.label)} <span class="muted">${w.count}</span></button>`)
+        .join('')}</div>
+      ${localIds.length ? `<button class="btn primary" id="mock" style="margin-left:auto">Start ${esc(data.name)} mock assessment</button>` : ''}
+    </div>
+    <div class="filters">
+      <input type="search" id="pq" placeholder="Search questions or topics…" value="${esc(companyView.q)}">
+      <div class="chip-group" id="cdiff">${['All', 'Easy', 'Medium', 'Hard'].map((d) => `<button class="chip ${companyView.diff === d ? 'active' : ''}" data-v="${d}">${d}</button>`).join('')}</div>
+      <label class="toggle"><input type="checkbox" id="local-only" ${companyView.localOnly ? 'checked' : ''}> Only problems I can solve here</label>
+    </div>
+    <table class="ptable company-table">
+      <thead><tr><th style="width:52px">#</th><th>Problem</th><th>Difficulty</th><th style="width:150px">Frequency</th><th>Topics</th><th style="width:150px"></th></tr></thead>
+      <tbody id="crows"></tbody>
+    </table>
+    <div id="more" style="text-align:center;margin-top:14px"></div>
+  </div>`;
+
+  const rows = app.querySelector('#crows');
+  const more = app.querySelector('#more');
+  const draw = () => {
+    const q = companyView.q.trim().toLowerCase();
+    const list = all
+      .map((r, i) => ({ ...r, rank: i + 1 }))
+      .filter((r) => (companyView.diff === 'All' || r.difficulty === companyView.diff) && (!companyView.localOnly || r.localId))
+      .filter((r) => !q || r.title.toLowerCase().includes(q) || r.topics.some((t) => t.toLowerCase().includes(q)));
+    const shown = list.slice(0, companyView.limit);
+    rows.innerHTML = shown.length
+      ? shown
+          .map((r) => {
+            const pr = r.localId && prog[r.localId];
+            const action = r.localId
+              ? `<a class="btn small ${pr && pr.solved ? '' : 'primary'}" href="#/problem/${r.localId}" title="${r.similar ? 'A similar problem you can solve here' : 'Solve it here with hidden tests'}">${pr && pr.solved ? '✓ Solved' : r.similar ? 'Similar here' : 'Solve here'}</a>`
+              : `<a class="btn small" href="${r.url}" target="_blank" rel="noopener">LeetCode ↗</a>`;
+            return `<tr class="${r.localId ? 'local' : ''}"><td class="muted">${r.rank}</td>
+              <td class="title">${r.localId ? `<a href="#/problem/${r.localId}">${esc(r.title)}</a>` : esc(r.title)}
+                <a class="ext" href="${r.url}" target="_blank" rel="noopener" title="Open on LeetCode">↗</a></td>
+              <td><span class="diff ${r.difficulty}">${r.difficulty}</span></td>
+              <td>${freqBar(r.frequency)}</td>
+              <td>${r.topics.slice(0, 3).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}${r.topics.length > 3 ? `<span class="muted"> +${r.topics.length - 3}</span>` : ''}</td>
+              <td style="text-align:right">${action}</td></tr>`;
+          })
+          .join('')
+      : '<tr><td colspan="6" class="empty">No questions match these filters.</td></tr>';
+    more.innerHTML = list.length > shown.length ? `<button class="btn" id="more-btn">Show more (${list.length - shown.length} left)</button>` : '';
+    const btn = more.querySelector('#more-btn');
+    if (btn) btn.addEventListener('click', () => {
+      companyView.limit += 200;
+      draw();
+    });
+  };
+
+  app.querySelector('#win').addEventListener('click', (e) => {
+    const b = e.target.closest('.chip');
+    if (!b || b.dataset.v === data.window) return;
+    companyView.window = b.dataset.v;
+    companyView.limit = 100;
+    route();
+  });
+  app.querySelector('#cdiff').addEventListener('click', (e) => {
+    const b = e.target.closest('.chip');
+    if (!b) return;
+    companyView.diff = b.dataset.v;
+    app.querySelectorAll('#cdiff .chip').forEach((c) => c.classList.toggle('active', c === b));
+    draw();
+  });
+  app.querySelector('#pq').addEventListener('input', (e) => {
+    companyView.q = e.target.value;
+    draw();
+  });
+  app.querySelector('#local-only').addEventListener('change', (e) => {
+    companyView.localOnly = e.target.checked;
+    draw();
+  });
+  const mock = app.querySelector('#mock');
+  if (mock) {
+    mock.addEventListener('click', () => {
+      const s = store.get('assessmentSettings', { count: 3, minutes: 90, difficulty: 'Mixed' });
+      s.company = data.name;
+      store.set('assessmentSettings', s);
+      location.hash = '#/assessment';
+    });
+  }
+  draw();
+  return () => {};
+}
+
 // ---------- mock assessment ----------
 function activeAssessment() {
   const a = store.get('assessment', null);
   return a && !a.finishedAt ? a : null;
 }
 
-function pickProblems(count, difficulty) {
-  const pool = PROBLEMS.slice();
-  const shuffle = (arr) => {
-    for (let i = arr.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [arr[i], arr[j]] = [arr[j], arr[i]];
-    }
-    return arr;
-  };
-  shuffle(pool);
+/**
+ * Picks problem ids for an assessment. With a company, the pool is the problems that company has
+ * asked that can be solved here, drawn at random weighted by how often the company asks them.
+ */
+async function pickProblems(count, difficulty, company) {
+  let pool;
+  if (company) {
+    const data = await getCompany(company, 'all');
+    const freq = new Map();
+    for (const r of data.problems) if (r.localId && !freq.has(r.localId)) freq.set(r.localId, r.frequency);
+    pool = PROBLEMS.filter((p) => freq.has(p.id)).map((p) => ({ p, w: freq.get(p.id) }));
+  } else {
+    pool = PROBLEMS.map((p) => ({ p, w: 1 }));
+  }
+  // Weighted random order (Efraimidis–Spirakis): sort by u^(1/w), largest first.
+  pool = pool
+    .map((x) => ({ p: x.p, key: Math.pow(Math.random(), 1 / Math.max(x.w, 0.01)) }))
+    .sort((a, b) => b.key - a.key)
+    .map((x) => x.p);
   let picked;
   if (difficulty === 'Mixed') {
     // Real OAs usually ramp up: easy first, hard last.
@@ -632,6 +907,9 @@ function renderAssessmentSetup() {
         <div class="field"><span class="lbl">Difficulty</span>
           <div class="chip-group" data-set="difficulty" style="display:inline-flex">${['Mixed', 'Easy', 'Medium', 'Hard'].map((d) => `<button class="chip ${s.difficulty === d ? 'active' : ''}" data-v="${d}">${d}</button>`).join('')}</div>
           <div class="help">Mixed ramps from easy to hard. Available: ${counts.Easy} easy, ${counts.Medium} medium, ${counts.Hard} hard.</div></div>
+        ${COMPANIES && COMPANIES.length ? `<div class="field"><span class="lbl">Company <span class="muted" style="font-weight:400">(optional)</span></span>
+          ${companyPicker('a-company', s.company || '', 'Any company')}
+          <div class="help" id="company-help">Leave empty to draw from all problems. With a company, questions it asks more often come up more often.</div></div>` : ''}
         <button class="btn primary big" id="start">Start assessment →</button>
       </div>
       <div class="card">
@@ -651,7 +929,7 @@ function renderAssessmentSetup() {
       history.length
         ? history
             .map((h) => `<div class="history-row"><div><a href="#/assessment/report/${h.id}"><b>${new Date(h.startedAt).toLocaleString()}</b></a>
-              <span class="muted"> · ${h.problemIds.length} questions · ${fmtDuration(h.durationMs)}</span></div>
+              <span class="muted">${h.company ? ` · ${esc(h.company)}` : ''} · ${h.problemIds.length} questions · ${fmtDuration(h.durationMs)}</span></div>
               <div><b>${scoreOf(h)}%</b></div></div>`)
             .join('')
         : '<p class="muted" style="margin:0">No assessments yet.</p>'
@@ -668,11 +946,33 @@ function renderAssessmentSetup() {
       g.querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c === b));
     })
   );
+  const companyInput = app.querySelector('#a-company');
+  const companyHelp = app.querySelector('#company-help');
+  const showCompanyHelp = () => {
+    const c = findCompany(companyInput.value);
+    companyHelp.innerHTML = c
+      ? `${esc(c.name)} has <b>${c.local}</b> question(s) you can solve here.`
+      : companyInput.value.trim()
+        ? 'No company with that name.'
+        : 'Leave empty to draw from all problems. With a company, questions it asks more often come up more often.';
+  };
+  if (companyInput) {
+    companyInput.addEventListener('input', () => {
+      const c = findCompany(companyInput.value);
+      s.company = c ? c.name : '';
+      store.set('assessmentSettings', s);
+      showCompanyHelp();
+    });
+    if (s.company) showCompanyHelp();
+  }
   app.querySelector('#start').addEventListener('click', async () => {
-    const ids = pickProblems(s.count, s.difficulty);
-    if (!ids.length) return toast('No problems match that difficulty.');
-    const note = ids.length < s.count ? `<br>Only ${ids.length} ${s.difficulty.toLowerCase()} problem(s) are available, so the test has ${ids.length}.` : '';
-    if (!(await confirmModal('Start the assessment?', `${ids.length} question(s), ${s.minutes} minutes. The timer starts as soon as you confirm.${note}`, 'Start'))) return;
+    const company = companyInput && findCompany(companyInput.value) ? findCompany(companyInput.value).name : '';
+    if (companyInput && companyInput.value.trim() && !company) return toast('Pick a company from the list, or leave it empty.');
+    const ids = await pickProblems(s.count, s.difficulty, company);
+    if (!ids.length) return toast(company ? `No ${s.difficulty === 'Mixed' ? '' : s.difficulty.toLowerCase() + ' '}${company} problems are available here yet.` : 'No problems match that difficulty.');
+    const what = `${s.difficulty === 'Mixed' ? '' : s.difficulty.toLowerCase() + ' '}${company ? esc(company) + ' ' : ''}problem(s)`;
+    const note = ids.length < s.count ? `<br>Only ${ids.length} ${what} are available, so the test has ${ids.length}.` : '';
+    if (!(await confirmModal(`Start the ${company ? esc(company) + ' ' : ''}assessment?`, `${ids.length} question(s), ${s.minutes} minutes. The timer starts as soon as you confirm.${note}`, 'Start'))) return;
     const now = Date.now();
     store.set('assessment', {
       id: now.toString(36),
@@ -682,6 +982,7 @@ function renderAssessmentSetup() {
       endsAt: now + s.minutes * 60000,
       scores: {},
       tabSwitches: 0,
+      company: company || null,
       finishedAt: null,
     });
     location.hash = '#/assessment/q/1';
@@ -771,7 +1072,7 @@ function renderReport(id) {
   const color = score >= 80 ? 'var(--ok)' : score >= 50 ? 'var(--warn)' : 'var(--bad)';
   app.innerHTML = `<div class="page">
     <div class="hero"><div><h1>Assessment report</h1>
-      <p>${new Date(a.startedAt).toLocaleString()} · ${a.endReason === 'timeout' ? 'ended when time ran out' : 'submitted early'}</p></div></div>
+      <p>${a.company ? `<a href="${companyHref(a.company)}">${esc(a.company)}</a> · ` : ''}${new Date(a.startedAt).toLocaleString()} · ${a.endReason === 'timeout' ? 'ended when time ran out' : 'submitted early'}</p></div></div>
     <div class="setup-grid" style="margin-bottom:20px">
       <div class="card" style="display:flex;align-items:center;gap:24px">
         <div class="report-score" style="color:${color}">${score}%</div>
@@ -865,7 +1166,7 @@ async function route() {
   const parts = hash.split('/').filter(Boolean);
 
   document.querySelectorAll('#topnav a').forEach((a) =>
-    a.classList.toggle('active', (parts[0] === 'assessment' ? 'assessment' : 'home') === a.dataset.nav)
+    a.classList.toggle('active', ({ assessment: 'assessment', companies: 'companies', company: 'companies' }[parts[0]] || 'home') === a.dataset.nav)
   );
   drawAssessmentBar();
 
@@ -873,6 +1174,13 @@ async function route() {
   if (parts[0] === 'problem' && parts[1]) {
     document.title = `${(problemSummary(parts[1]) || {}).title || 'Problem'} · OA Simulator`;
     cleanup = await renderPractice(parts[1]);
+  } else if (parts[0] === 'companies') {
+    document.title = 'Companies · OA Simulator';
+    cleanup = renderCompanies();
+  } else if (parts[0] === 'company' && parts[1]) {
+    const name = decodeURIComponent(parts.slice(1).join('/'));
+    document.title = `${name} questions · OA Simulator`;
+    cleanup = await renderCompany(name);
   } else if (parts[0] === 'assessment' && parts[1] === 'q') {
     document.title = 'Assessment in progress · OA Simulator';
     cleanup = await renderAssessmentQuestion(Number(parts[2]) || 1);
@@ -900,7 +1208,7 @@ window.addEventListener('beforeunload', () => cleanupView());
 
 (async function init() {
   try {
-    [META, PROBLEMS] = await Promise.all([api('/api/meta'), api('/api/problems')]);
+    [META, PROBLEMS, COMPANIES] = await Promise.all([api('/api/meta'), api('/api/problems'), api('/api/companies').catch(() => [])]);
   } catch (e) {
     app.innerHTML = `<div class="page"><h2>Can't reach the server</h2><p class="muted">${esc(e.message)}. Is <code>npm start</code> running?</p></div>`;
     return;

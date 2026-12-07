@@ -3,6 +3,7 @@ const { JAVA_READER, JAVA_IMPORTS } = require('./_templates');
 
 module.exports = {
   id: 'merge-intervals',
+  leetcode: 'merge-intervals',
   title: 'Merge Intervals',
   difficulty: 'Medium',
   tags: ['Sorting', 'Intervals'],

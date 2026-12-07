@@ -56,11 +56,6 @@ function loadProblems() {
   const problems = [];
   for (const file of files) {
     const p = require(path.join(PROBLEM_DIR, file));
-    const rng = makeRng(hashString(p.id));
-    const hiddenInputs = [
-      ...(p.tests || []).map((t) => t.input),
-      ...(p.generate ? p.generate(rng) : []),
-    ];
     const warnings = [];
     p.samples.forEach((s, i) => {
       const expected = p.solve(s.input);
@@ -70,12 +65,21 @@ function loadProblems() {
     });
     if (warnings.length) console.warn(`[problems] ${p.id}:\n  ${warnings.join('\n  ')}`);
 
-    problems.push({
-      ...p,
-      timeLimitMs: p.timeLimitMs || 2000,
-      hidden: hiddenInputs.map((input) => ({ input, output: p.solve(input) })),
-      warnings,
+    const problem = { ...p, timeLimitMs: p.timeLimitMs || 2000, warnings };
+    // Hidden tests (and their expected outputs) are built on first use, which keeps startup fast.
+    let hidden = null;
+    Object.defineProperty(problem, 'hidden', {
+      enumerable: false,
+      get() {
+        if (!hidden) {
+          const rng = makeRng(hashString(p.id));
+          const inputs = [...(p.tests || []).map((t) => t.input), ...(p.generate ? p.generate(rng) : [])];
+          hidden = inputs.map((input) => ({ input, output: p.solve(input) }));
+        }
+        return hidden;
+      },
     });
+    problems.push(problem);
   }
   return problems;
 }

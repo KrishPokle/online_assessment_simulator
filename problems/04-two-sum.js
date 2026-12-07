@@ -19,6 +19,7 @@ function solvePair(a, target) {
 
 module.exports = {
   id: 'two-sum',
+  leetcode: 'two-sum',
   title: 'Two Sum',
   difficulty: 'Easy',
   tags: ['Arrays', 'Hash Map'],

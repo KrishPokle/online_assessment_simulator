@@ -13,6 +13,7 @@ function isBalanced(s) {
 
 module.exports = {
   id: 'balanced-brackets',
+  leetcode: 'valid-parentheses',
   title: 'Balanced Brackets',
   difficulty: 'Easy',
   tags: ['Stack', 'Strings'],

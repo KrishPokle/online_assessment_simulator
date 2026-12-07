@@ -3,6 +3,7 @@ const { JAVA_READER, JAVA_IMPORTS } = require('./_templates');
 
 module.exports = {
   id: 'fizzbuzz',
+  leetcode: 'fizz-buzz',
   title: 'FizzBuzz',
   difficulty: 'Easy',
   tags: ['Warm-up', 'Math'],

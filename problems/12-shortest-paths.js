@@ -39,6 +39,8 @@ class MinHeap {
 
 module.exports = {
   id: 'shortest-paths',
+  leetcode: 'network-delay-time',
+  leetcodeSimilar: true, // same technique (Dijkstra), different question
   title: 'Shortest Paths from a Source',
   difficulty: 'Hard',
   tags: ['Graphs', "Dijkstra's Algorithm", 'Heap'],

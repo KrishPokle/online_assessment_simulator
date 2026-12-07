@@ -3,6 +3,7 @@ const { JAVA_IMPORTS } = require('./_templates');
 
 module.exports = {
   id: 'reverse-words',
+  leetcode: 'reverse-words-in-a-string',
   title: 'Reverse Words in a Sentence',
   difficulty: 'Easy',
   tags: ['Strings'],
